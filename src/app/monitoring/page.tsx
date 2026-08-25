@@ -1,7 +1,8 @@
 import { all } from "@/lib/db";
-import { Card, KpiCard, PageHeader, EmptyState } from "@/components/ui";
+import { Card, KpiCard, PageHeader, EmptyState, StatusBadge } from "@/components/ui";
 import { getSession } from "@/lib/auth";
 import { ExamStatusControl, PaperStatusControl, InvigilatorControl } from "./MonitoringControls";
+import { reportIncidentAction, resolveIncidentAction } from "./actions";
 
 export default async function MonitoringPage({
   searchParams,
@@ -77,6 +78,27 @@ export default async function MonitoringPage({
     papersOutstanding: exams.filter((e) => e.question_paper_status === "pending").length,
   };
 
+  const openIncidents = all<{
+    id: number;
+    course_code: string;
+    exam_date: string;
+    slot_name: string;
+    severity: string;
+    description: string;
+    reporter_name: string | null;
+    created_at: string;
+  }>(
+    `SELECT i.id, c.course_code, d.exam_date, ts.name as slot_name, i.severity, i.description, u.name as reporter_name, i.created_at
+     FROM exam_incidents i
+     JOIN exams e ON e.id = i.exam_id
+     JOIN courses c ON c.id = e.course_id
+     JOIN exam_days d ON d.id = e.exam_day_id
+     JOIN time_slots ts ON ts.id = e.time_slot_id
+     LEFT JOIN users u ON u.id = i.reported_by
+     WHERE i.status = 'open'
+     ORDER BY i.created_at DESC`
+  );
+
   return (
     <div>
       <PageHeader
@@ -84,12 +106,13 @@ export default async function MonitoringPage({
         subtitle={editable ? "Monitor invigilator attendance, question paper status and examination progress across every venue." : "Read-only view of examination progress across every venue and faculty."}
       />
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+      <div className="grid grid-cols-2 md:grid-cols-6 gap-4 mb-6">
         <KpiCard label="Examinations" value={statusCounts.total} />
         <KpiCard label="Ongoing" value={statusCounts.ongoing} tone="blue" />
         <KpiCard label="Completed" value={statusCounts.completed} tone="green" />
         <KpiCard label="Delayed / Incident" value={statusCounts.delayed} tone={statusCounts.delayed ? "red" : "green"} />
         <KpiCard label="Question Papers Outstanding" value={statusCounts.papersOutstanding} tone={statusCounts.papersOutstanding ? "amber" : "green"} />
+        <KpiCard label="Open Incidents" value={openIncidents.length} tone={openIncidents.length ? "red" : "green"} />
       </div>
 
       <Card className="p-4 mb-6">
@@ -132,6 +155,7 @@ export default async function MonitoringPage({
                 <th className="py-2">Invigilators</th>
                 <th className="py-2">Paper</th>
                 <th className="py-2">Status</th>
+                {editable && <th className="py-2">Incident</th>}
               </tr>
             </thead>
             <tbody>
@@ -153,10 +177,71 @@ export default async function MonitoringPage({
                   </td>
                   <td className="py-2"><PaperStatusControl examId={e.id} status={e.question_paper_status} editable={editable} /></td>
                   <td className="py-2"><ExamStatusControl examId={e.id} status={e.status} editable={editable} /></td>
+                  {editable && (
+                    <td className="py-2 min-w-[180px]">
+                      <details>
+                        <summary className="text-xs text-red-600 cursor-pointer font-medium">Report incident</summary>
+                        <form action={reportIncidentAction} className="mt-2 space-y-1">
+                          <input type="hidden" name="exam_id" value={e.id} />
+                          <select name="severity" defaultValue="medium" className="w-full text-xs rounded border border-slate-300 px-1.5 py-1">
+                            <option value="low">Low</option>
+                            <option value="medium">Medium</option>
+                            <option value="high">High</option>
+                            <option value="critical">Critical</option>
+                          </select>
+                          <textarea
+                            name="description"
+                            required
+                            rows={2}
+                            placeholder="What happened?"
+                            className="w-full text-xs rounded border border-slate-300 px-1.5 py-1"
+                          />
+                          <button className="w-full text-xs font-semibold text-white bg-red-600 rounded px-2 py-1 hover:bg-red-700 cursor-pointer">
+                            Submit
+                          </button>
+                        </form>
+                      </details>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
+        )}
+      </Card>
+
+      <Card className="p-5 mt-6">
+        <h2 className="font-semibold text-slate-800 mb-3">Open Incidents ({openIncidents.length})</h2>
+        {openIncidents.length === 0 ? (
+          <EmptyState message="No open incidents." />
+        ) : (
+          <ul className="space-y-3">
+            {openIncidents.map((i) => (
+              <li key={i.id} className="rounded-md border border-red-200 bg-red-50 px-3 py-2">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-sm font-semibold text-red-800">
+                    {i.course_code} · {i.exam_date} · {i.slot_name}
+                  </span>
+                  <StatusBadge status={i.severity === "critical" || i.severity === "high" ? "incident" : "delayed"} />
+                </div>
+                <p className="text-sm text-red-700 mb-1">{i.description}</p>
+                <p className="text-xs text-red-500 mb-2">Reported by {i.reporter_name ?? "Unknown"} — {i.created_at}</p>
+                {editable && (
+                  <form action={resolveIncidentAction} className="flex gap-2 items-center">
+                    <input type="hidden" name="incident_id" value={i.id} />
+                    <input
+                      name="resolution_note"
+                      placeholder="Resolution note (optional)"
+                      className="flex-1 text-xs rounded border border-slate-300 px-2 py-1"
+                    />
+                    <button className="text-xs font-semibold text-white bg-emerald-600 rounded px-3 py-1 hover:bg-emerald-700 cursor-pointer">
+                      Mark Resolved
+                    </button>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </Card>
     </div>

@@ -106,3 +106,44 @@ export function invigilatorHasConflict(invigilatorId: number, examDayId: number,
 export function isFridayBlocked(weekday: string, blockedOnFriday: number): boolean {
   return weekday === "Friday" && blockedOnFriday === 1;
 }
+
+export interface StudentConflict {
+  courseCode: string;
+  courseTitle: string;
+  examDate: string;
+  slotName: string;
+  studentCount: number;
+}
+
+/**
+ * A student cannot sit two examinations at the same day + time slot. Finds
+ * every other already-scheduled exam in this period whose registered
+ * students overlap with courseId's registered students at this day+slot.
+ * Returns [] when no registrations exist for courseId (nothing to check).
+ */
+export function findStudentConflicts(
+  courseId: number,
+  periodId: number,
+  examDayId: number,
+  timeSlotId: number,
+  excludeExamId?: number
+): StudentConflict[] {
+  return all<StudentConflict>(
+    `SELECT c.course_code as courseCode, c.course_title as courseTitle,
+            d.exam_date as examDate, ts.name as slotName,
+            COUNT(DISTINCT cr.student_id) as studentCount
+     FROM exams e
+     JOIN courses c ON c.id = e.course_id
+     JOIN exam_days d ON d.id = e.exam_day_id
+     JOIN time_slots ts ON ts.id = e.time_slot_id
+     JOIN course_registrations cr ON cr.course_id = e.course_id
+       AND cr.student_id IN (SELECT student_id FROM course_registrations WHERE course_id = ?)
+     WHERE e.exam_day_id = ? AND e.time_slot_id = ? AND e.period_id = ? AND e.status != 'cancelled'
+       AND e.course_id != ?
+       AND (? IS NULL OR e.id != ?)
+     GROUP BY e.id
+     HAVING studentCount > 0
+     ORDER BY studentCount DESC`,
+    [courseId, examDayId, timeSlotId, periodId, courseId, excludeExamId ?? null, excludeExamId ?? null]
+  );
+}

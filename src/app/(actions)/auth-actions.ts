@@ -42,7 +42,7 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   };
   await createSessionCookie(session);
   logAudit(user.id, "LOGIN", "users", user.id);
-  redirect(HOME_BY_ROLE[user.role]);
+  redirect(session.mustChangePassword ? "/change-password" : HOME_BY_ROLE[user.role]);
 }
 
 export async function logoutAction() {

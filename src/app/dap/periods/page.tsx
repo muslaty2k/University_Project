@@ -32,13 +32,28 @@ export default async function PeriodsPage() {
           "SELECT * FROM time_slots WHERE period_id = ? ORDER BY sort_order",
           [p.id]
         );
-        const critical =
+        const venueCritical =
           get<{ c: number }>(
             `SELECT COUNT(*) c FROM exams e
              LEFT JOIN (SELECT exam_id, SUM(capacity_allocated) alloc FROM exam_venues GROUP BY exam_id) ev ON ev.exam_id = e.id
              WHERE e.period_id = ? AND e.status != 'cancelled' AND COALESCE(ev.alloc,0) < e.expected_population`,
             [p.id]
           )?.c ?? 0;
+        const studentConflictCount =
+          get<{ c: number }>(
+            `SELECT COUNT(*) c FROM (
+               SELECT e1.id
+               FROM exams e1
+               JOIN exams e2 ON e2.exam_day_id = e1.exam_day_id AND e2.time_slot_id = e1.time_slot_id
+                 AND e2.period_id = e1.period_id AND e2.id > e1.id AND e2.status != 'cancelled'
+               JOIN course_registrations cr1 ON cr1.course_id = e1.course_id
+               JOIN course_registrations cr2 ON cr2.course_id = e2.course_id AND cr2.student_id = cr1.student_id
+               WHERE e1.period_id = ? AND e1.status != 'cancelled'
+               GROUP BY e1.id, e2.id
+             )`,
+            [p.id]
+          )?.c ?? 0;
+        const critical = venueCritical + studentConflictCount;
         const warnings =
           get<{ c: number }>(
             `SELECT COUNT(*) c FROM exams e
@@ -62,9 +77,12 @@ export default async function PeriodsPage() {
               </div>
             </div>
 
-            <div className="grid md:grid-cols-2 gap-4 mb-4 text-sm">
-              <div className={`rounded-md px-3 py-2 ${critical ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>
-                {critical ? "🔴" : "🟢"} Venue capacity: {critical} critical issue(s)
+            <div className="grid md:grid-cols-3 gap-4 mb-4 text-sm">
+              <div className={`rounded-md px-3 py-2 ${venueCritical ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>
+                {venueCritical ? "🔴" : "🟢"} Venue capacity: {venueCritical} critical issue(s)
+              </div>
+              <div className={`rounded-md px-3 py-2 ${studentConflictCount ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>
+                {studentConflictCount ? "🔴" : "🟢"} Student conflicts: {studentConflictCount} critical issue(s)
               </div>
               <div className={`rounded-md px-3 py-2 ${warnings ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}>
                 {warnings ? "🟡" : "🟢"} Invigilator assignment: {warnings} exam(s) without invigilators

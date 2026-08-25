@@ -1,7 +1,7 @@
 import { all, get } from "@/lib/db";
 import { Card, PageHeader, EmptyState, StatusBadge } from "@/components/ui";
 import { guardRole } from "@/lib/guard";
-import { listAvailableVenues, planVenueAllocation } from "@/lib/scheduling";
+import { listAvailableVenues, planVenueAllocation, findStudentConflicts } from "@/lib/scheduling";
 import Selectors from "./Selectors";
 import ConfirmForm from "./ConfirmForm";
 
@@ -56,9 +56,11 @@ export default async function SchedulePage({
 
   let plan: ReturnType<typeof planVenueAllocation> | null = null;
   let venueOptions: ReturnType<typeof listAvailableVenues> = [];
+  let studentConflicts: ReturnType<typeof findStudentConflicts> = [];
   if (periodId && dayId && slotId && selectedCourse) {
     venueOptions = listAvailableVenues(facultyId, periodId, dayId, slotId);
     plan = planVenueAllocation(selectedCourse.population, venueOptions);
+    studentConflicts = findStudentConflicts(selectedCourse.id, periodId, dayId, slotId);
   }
 
   const alreadyScheduled = periodId
@@ -133,7 +135,25 @@ export default async function SchedulePage({
                   🔴 VENUE CAPACITY EXCEEDED — ADMINISTRATIVE ACTION REQUIRED. Short by {plan.shortfall} seat(s).
                 </p>
               )}
-              {plan.ok && (
+
+              {studentConflicts.length > 0 && (
+                <div className="rounded-md bg-red-50 border border-red-200 px-3 py-2 mb-3">
+                  <p className="text-sm font-semibold text-red-700 mb-1">🔴 CONFLICT DETECTED — Reschedule required</p>
+                  <p className="text-xs text-red-700 mb-2">
+                    Students registered for {selectedCourse.course_code} are also registered for the following
+                    examination(s) already scheduled at the same date and time:
+                  </p>
+                  <ul className="text-xs text-red-700 space-y-1">
+                    {studentConflicts.map((c, i) => (
+                      <li key={i}>
+                        <strong>{c.courseCode}</strong> — {c.courseTitle} · {c.examDate} · {c.slotName} ({c.studentCount} student(s) affected)
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {plan.ok && studentConflicts.length === 0 && (
                 <ConfirmForm
                   courseId={selectedCourse.id}
                   periodId={periodId!}

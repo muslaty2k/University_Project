@@ -28,9 +28,9 @@ any real deployment (see **Security notes** below).
 
 ### Demo logins
 
-Every seeded account uses the password `Passw0rd!` (accounts are flagged to require a password
-change on first login in the schema, though the change-password screen itself is one of the
-pieces left for a follow-up pass — see **What's not built yet**).
+Every seeded account uses the password `Passw0rd!`. Every account is flagged
+`must_change_password`, so the first login redirects straight to `/change-password` before
+reaching any dashboard — use the same password as "current" and pick a new one to continue.
 
 | Role | Email |
 |---|---|
@@ -67,7 +67,9 @@ publishes an examination period from **Dates & Periods**.
 6. Log in as **Monitoring Team** → *Command Centre* → mark invigilator attendance and progress
    question papers through pending → submitted → verified → printed → delivered → received.
 7. Back as **DAP** → *Dates & Periods* → **Publish Timetable** (blocked while critical venue-
-   capacity errors remain). Once published, visit `/portal` with no login to search it.
+   capacity or student-conflict errors remain). Once published, visit `/portal` with no login to
+   search it — by course/faculty/date, or by a seeded student's matriculation number (e.g.
+   `PHY/25/0001`, format `DEPTCODE/ADMISSIONYEAR/SEQ`) to see that student's personal timetable.
 
 ## Architecture
 
@@ -86,8 +88,10 @@ publishes an examination period from **Dates & Periods**.
   signed JWT in an httpOnly cookie, role-based guards (`src/lib/guard.ts`) on every route group's
   `layout.tsx`.
 - **Smart engine** (`src/lib/scheduling.ts`): venue-availability lookup (locked allocations +
-  explicitly released slots), a greedy multi-venue capacity planner, and invigilator
-  double-booking detection. These are plain functions, unit-testable in isolation from the UI.
+  explicitly released slots), a greedy multi-venue capacity planner, invigilator double-booking
+  detection, and student-conflict detection (any two exams at the same day+slot that share a
+  registered student, via `course_registrations`). These are plain functions, unit-testable in
+  isolation from the UI.
 - **Audit trail & notifications** (`src/lib/audit.ts`): every mutating action writes an
   `audit_logs` row (who/what/before/after) and, where relevant, an in-app `notifications` row.
 - **Public API** — `GET /api/timetable`, `GET /api/timetable/faculty/[facultyId]`,
@@ -118,6 +122,18 @@ Full schema: `src/lib/db/schema.sql`. Demo data generator: `src/lib/seed.ts`.
   that blocks publication while critical venue-capacity problems remain.
 - A public, unauthenticated timetable search portal with print support, plus a small REST API.
 - A full audit trail visible to DAP.
+- **Students & course registrations** — a `students`/`course_registrations` data model seeded
+  per department+level cohort, giving real *student*-level conflict detection: scheduling a course
+  is blocked (both in the UI and server-side) if its registered students are already sitting
+  another examination at the same day + time slot, and the DAP dashboard and pre-publish validation
+  both surface every such conflict as a critical error.
+- The public portal supports searching by **matriculation number** ("Your Examination Timetable"),
+  in addition to the course/faculty/date search.
+- A dedicated **change-password** screen, enforced on first login for every seeded account
+  (`must_change_password`), with a header link for voluntary later changes.
+- **Incident reporting**: Monitoring/DAP can report an incident against any exam (severity +
+  description) directly from the Command Centre, which flips the exam to `incident` status,
+  notifies DAP and the faculty Sub-Dean, and lists it under Open Incidents until resolved.
 
 ## What's not built yet
 
@@ -125,20 +141,39 @@ The original brief (sections 1–41 of the "master prompt") describes a full ent
 This prototype deliberately covers the DAP → Sub-Dean → Monitoring loop end to end rather than
 spreading effort thin across everything. Left for a follow-up pass, roughly in priority order:
 
-- **Students & registrations** — there's no `students`/`course_registrations` data model yet, so
-  there's no true *student*-level conflict detection ("this student has two exams at once") and
-  the public portal searches courses/programmes rather than a matric number.
-- A dedicated change-password screen (accounts are flagged `must_change_password` in the schema,
-  the UI isn't wired up).
 - Smart **auto-scheduling** mode (the brief's "generate the whole timetable automatically" mode) —
-  today scheduling is Sub-Dean-driven per course, with the smart engine handling venue allocation
-  and conflict prevention for each one.
+  today scheduling is Sub-Dean-driven per course, with the smart engine handling venue allocation,
+  student-conflict detection and invigilator conflict prevention for each one.
 - Calendar/grid/faculty/venue/invigilator *timetable views* beyond the list views built so far.
 - PDF/Excel report exports (the portal has browser print/"Save as PDF" today).
-- Readiness checklists, incident reporting, and richer monitoring analytics/charts.
+- Readiness checklists per exam (question paper verified, venue prepared, scripts collected, etc.)
+  and richer monitoring analytics/charts.
 - Rate limiting and token-based auth on the public API (currently open reads of published data
   only, no writes).
 - iframe/embed packaging for the university website beyond linking directly to `/portal`.
+- Excel/CSV import for students and course registrations (currently seeded only; course import is
+  the only import flow wired to a UI).
+
+## Deploying to Railway
+
+This app persists to a local SQLite file (`data/exam.db`), so it needs a host with a persistent
+disk rather than a stateless serverless platform. Railway fits that and deploys straight from
+GitHub:
+
+1. Push/merge this branch, then in Railway: **New Project → Deploy from GitHub repo** → select
+   `University_Project`. Railway auto-detects the `railway.json` in this repo (Nixpacks builder,
+   `npm run build`, and a start command that seeds demo data only on the very first boot).
+2. **Add a Volume** to the service, mounted at `/data`.
+3. Set two environment variables on the service:
+   - `DATA_DIR=/data` — points the app's SQLite file at the mounted volume so it survives restarts
+     and redeploys (without this it would default to an ephemeral path and reset every deploy).
+   - `AUTH_SECRET=<a long random string>` — generate one with `openssl rand -base64 32`; the
+     `.env.local` used for local dev is gitignored and never reaches Railway.
+4. Deploy. Railway assigns the container a `PORT`; `next start` picks it up automatically. Once
+   it's up, enable a public domain for the service under **Settings → Networking** to get a URL.
+5. First boot seeds the demo faculties/courses/students/venues automatically (see `scripts/start.sh`)
+   — log in as `dap@university.edu.ng` / `Passw0rd!` and change the password as prompted. Every
+   redeploy after that reuses the same volume and skips reseeding, so real data is never wiped.
 
 ## Security notes for anyone taking this further
 

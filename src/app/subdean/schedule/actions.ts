@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { get, run, tx } from "@/lib/db";
 import { guardRole } from "@/lib/guard";
 import { logAudit } from "@/lib/audit";
-import { listAvailableVenues, isFridayBlocked } from "@/lib/scheduling";
+import { listAvailableVenues, isFridayBlocked, findStudentConflicts } from "@/lib/scheduling";
 
 export interface ScheduleState {
   error?: string;
@@ -47,6 +47,14 @@ export async function scheduleExamAction(_prev: ScheduleState, formData: FormDat
   if (!slot.active) return { error: "This time slot is not active." };
   if (isFridayBlocked(day.weekday, slot.blocked_on_friday)) {
     return { error: "No examinations may be scheduled on Friday afternoon (Jumu'ah prayer)." };
+  }
+
+  // Student conflict: cannot schedule a course whose registered students already
+  // have another examination at this exact day + time slot in this period.
+  const studentConflicts = findStudentConflicts(courseId, periodId, examDayId, timeSlotId);
+  if (studentConflicts.length > 0) {
+    const summary = studentConflicts.map((c) => `${c.courseCode} (${c.examDate} ${c.slotName})`).join(", ");
+    return { error: `🔴 CONFLICT DETECTED — students registered for ${course.course_code} are already sitting: ${summary}. Reschedule one examination.` };
   }
 
   // Re-validate venue availability at submit time to prevent race conditions (venue conflict prevention).
