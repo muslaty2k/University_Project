@@ -183,6 +183,44 @@ CREATE TABLE IF NOT EXISTS exam_invigilators (
   UNIQUE(exam_id, invigilator_id)
 );
 
+CREATE TABLE IF NOT EXISTS students (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  matric_no TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  faculty_id INTEGER NOT NULL REFERENCES faculties(id),
+  department_id INTEGER REFERENCES departments(id),
+  programme_id INTEGER REFERENCES programmes(id),
+  level INTEGER NOT NULL,
+  session TEXT NOT NULL DEFAULT '2025/2026',
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- The ground truth for student-level conflict detection: a student cannot sit
+-- two examinations scheduled at the same day + time slot.
+CREATE TABLE IF NOT EXISTS course_registrations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  session TEXT NOT NULL,
+  semester TEXT NOT NULL CHECK (semester IN ('Harmattan','Rain')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(student_id, course_id)
+);
+
+CREATE TABLE IF NOT EXISTS exam_incidents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  reported_by INTEGER REFERENCES users(id),
+  severity TEXT NOT NULL DEFAULT 'medium' CHECK (severity IN ('low','medium','high','critical')),
+  description TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved')),
+  resolution_note TEXT,
+  resolved_by INTEGER REFERENCES users(id),
+  resolved_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS monitoring_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
@@ -218,3 +256,7 @@ CREATE INDEX IF NOT EXISTS idx_courses_code ON courses(course_code);
 CREATE INDEX IF NOT EXISTS idx_exams_day_slot ON exams(exam_day_id, time_slot_id);
 CREATE INDEX IF NOT EXISTS idx_exam_venues_venue ON exam_venues(venue_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read);
+CREATE INDEX IF NOT EXISTS idx_students_matric ON students(matric_no);
+CREATE INDEX IF NOT EXISTS idx_registrations_student ON course_registrations(student_id);
+CREATE INDEX IF NOT EXISTS idx_registrations_course ON course_registrations(course_id);
+CREATE INDEX IF NOT EXISTS idx_incidents_exam ON exam_incidents(exam_id);

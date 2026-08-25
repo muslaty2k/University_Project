@@ -15,6 +15,7 @@ function reset() {
   const tables = [
     "audit_logs",
     "notifications",
+    "exam_incidents",
     "monitoring_logs",
     "exam_invigilators",
     "invigilators",
@@ -27,6 +28,8 @@ function reset() {
     "exam_days",
     "exam_periods",
     "course_requests",
+    "course_registrations",
+    "students",
     "courses",
     "programmes",
     "departments",
@@ -126,6 +129,8 @@ async function main() {
       return seedRand / 2147483648;
     };
     let courseCount = 0;
+    interface CourseSeed { id: number; deptCode: string; level: number; semester: string; population: number }
+    const courseSeeds: CourseSeed[] = [];
     for (const [deptCode, deptId] of Object.entries(departmentIds)) {
       const facCode = facultyOfDept[deptCode];
       for (let level = 1; level <= 4; level++) {
@@ -134,7 +139,7 @@ async function main() {
           const population = 30 + Math.floor(rand() * 290);
           const status = rand() > 0.35 ? "Core" : "Elective";
           const semester = n % 2 === 0 ? "Rain" : "Harmattan";
-          run(
+          const r = run(
             `INSERT INTO courses (faculty_id, department_id, programme_id, course_code, course_title, course_credit, course_unit, course_status, semester, population, session, source)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'import')`,
             [
@@ -151,7 +156,47 @@ async function main() {
               "2025/2026",
             ]
           );
+          courseSeeds.push({ id: Number(r.lastInsertRowid), deptCode, level, semester, population });
           courseCount++;
+        }
+      }
+    }
+
+    // ---------- Students & Course Registrations ----------
+    // The ground truth for real student-level conflict detection: each cohort
+    // (department + level) is registered for its Harmattan courses, so two
+    // Harmattan courses in the same cohort share registered students — exactly
+    // what the smart engine must catch if a Sub-Dean schedules them head-to-head.
+    const COHORT_SIZE = 120;
+    let studentCount = 0;
+    let registrationCount = 0;
+    for (const [deptCode, deptId] of Object.entries(departmentIds)) {
+      const facCode = facultyOfDept[deptCode];
+      for (let level = 1; level <= 4; level++) {
+        const admissionYear = ((2026 - level) % 100).toString().padStart(2, "0");
+        const cohortStudentIds: number[] = [];
+        for (let i = 1; i <= COHORT_SIZE; i++) {
+          const matricNo = `${deptCode}/${admissionYear}/${String(i).padStart(4, "0")}`;
+          const name = `${deptCode} Level ${level * 100} Student ${i}`;
+          const r = run(
+            `INSERT INTO students (matric_no, name, faculty_id, department_id, programme_id, level, session) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [matricNo, name, facultyIds[facCode], deptId, programmeIds[deptCode], level, "2025/2026"]
+          );
+          cohortStudentIds.push(Number(r.lastInsertRowid));
+          studentCount++;
+        }
+        const levelCourses = courseSeeds.filter((c) => c.deptCode === deptCode && c.level === level && c.semester === "Harmattan");
+        for (const course of levelCourses) {
+          const take = Math.min(course.population, cohortStudentIds.length);
+          for (let i = 0; i < take; i++) {
+            run(`INSERT INTO course_registrations (student_id, course_id, session, semester) VALUES (?, ?, ?, ?)`, [
+              cohortStudentIds[i],
+              course.id,
+              "2025/2026",
+              "Harmattan",
+            ]);
+            registrationCount++;
+          }
         }
       }
     }
@@ -277,7 +322,10 @@ async function main() {
       }
     }
 
-    console.log(`Seeded ${faculties.length} faculties, ${Object.keys(departmentIds).length} departments, ${courseCount} courses, ${venues.length} venues, ${examDayIds.length} exam days.`);
+    console.log(
+      `Seeded ${faculties.length} faculties, ${Object.keys(departmentIds).length} departments, ${courseCount} courses, ` +
+        `${studentCount} students, ${registrationCount} course registrations, ${venues.length} venues, ${examDayIds.length} exam days.`
+    );
   });
 
   const userCount = get<{ c: number }>("SELECT COUNT(*) as c FROM users");

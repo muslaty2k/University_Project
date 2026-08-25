@@ -50,6 +50,9 @@ export default function AppShell({
           </div>
           <div className="flex items-center gap-4">
             <NotificationBell notifications={notifications} />
+            <Link href="/change-password" className="text-sm font-medium text-slate-600 hover:text-slate-900">
+              Change Password
+            </Link>
             <form action={logoutAction}>
               <button className="text-sm font-medium text-slate-600 hover:text-red-600 cursor-pointer">Log out</button>
             </form>
