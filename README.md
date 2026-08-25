@@ -154,6 +154,27 @@ spreading effort thin across everything. Left for a follow-up pass, roughly in p
 - Excel/CSV import for students and course registrations (currently seeded only; course import is
   the only import flow wired to a UI).
 
+## Deploying to Railway
+
+This app persists to a local SQLite file (`data/exam.db`), so it needs a host with a persistent
+disk rather than a stateless serverless platform. Railway fits that and deploys straight from
+GitHub:
+
+1. Push/merge this branch, then in Railway: **New Project → Deploy from GitHub repo** → select
+   `University_Project`. Railway auto-detects the `railway.json` in this repo (Nixpacks builder,
+   `npm run build`, and a start command that seeds demo data only on the very first boot).
+2. **Add a Volume** to the service, mounted at `/data`.
+3. Set two environment variables on the service:
+   - `DATA_DIR=/data` — points the app's SQLite file at the mounted volume so it survives restarts
+     and redeploys (without this it would default to an ephemeral path and reset every deploy).
+   - `AUTH_SECRET=<a long random string>` — generate one with `openssl rand -base64 32`; the
+     `.env.local` used for local dev is gitignored and never reaches Railway.
+4. Deploy. Railway assigns the container a `PORT`; `next start` picks it up automatically. Once
+   it's up, enable a public domain for the service under **Settings → Networking** to get a URL.
+5. First boot seeds the demo faculties/courses/students/venues automatically (see `scripts/start.sh`)
+   — log in as `dap@university.edu.ng` / `Passw0rd!` and change the password as prompted. Every
+   redeploy after that reuses the same volume and skips reseeding, so real data is never wiped.
+
 ## Security notes for anyone taking this further
 
 - Change `AUTH_SECRET` in `.env.local` before any real deployment, and put it in a proper secrets

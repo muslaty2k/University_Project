@@ -6,7 +6,9 @@ import path from "node:path";
 // and report. node:sqlite is Node's built-in driver (Node >= 22.5), so the
 // app needs no native module compilation and no external binary downloads.
 
-const DATA_DIR = path.join(process.cwd(), "data");
+// DATA_DIR can be overridden (e.g. to a mounted volume path on a host like
+// Railway) so the SQLite file survives container restarts/redeploys.
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(process.cwd(), "data");
 const DB_PATH = path.join(DATA_DIR, "exam.db");
 
 declare global {
